@@ -1,68 +1,168 @@
-import { useCallback, useEffect, useState } from 'react';
-import { View, Text, TextInput, TouchableOpacity, Alert, FlatList } from 'react-native';
-import { supabase } from '../lib/supabase';
+import { useState } from 'react';
+import { Alert, ScrollView, StyleSheet, Text, View } from 'react-native';
+import {
+  CardColorPicker,
+  CardDompet,
+  Chip,
+  formatRupiah,
+  LoadingUi,
+  MyButton,
+  MyTextInput,
+} from '../components';
+import { CARD_ACCENTS, DEFAULT_CARD_ACCENT, DEFAULT_CARD_THEME } from '../constants/cardThemes';
+import { createWallet } from '../lib/dompet';
 
-const fields = [
-  { key: 'name', placeholder: 'Nama dompet' },
-  { key: 'balance', placeholder: 'Saldo awal', keyboardType: 'numeric' },
-  { key: 'cardBackground', placeholder: 'Warna kartu (#6C7BFF)', autoCapitalize: 'none' },
-  { key: 'cardColor', placeholder: 'Warna teks (#FFFFFF)', autoCapitalize: 'none' },
-];
+export default function DompetScreen({ navigation }) {
+  const [namaDompet, setNamaDompet] = useState('');
+  const [saldoAwal, setSaldoAwal] = useState('');
+  const [theme, setTheme] = useState(DEFAULT_CARD_THEME);
+  const [accent, setAccent] = useState(DEFAULT_CARD_ACCENT);
+  const [loading, setLoading] = useState(false);
 
-const empty = { name: '', balance: '', cardBackground: '#6C7BFF', cardColor: '#FFFFFF' };
+  const onChangeSaldo = (text) => {
+    setSaldoAwal(text.replace(/[^0-9]/g, ''));
+  };
 
-export default function DompetScreen() {
-  const [form, setForm] = useState(empty);
-  const [list, setList] = useState([]);
+  const onSimpanDompet = async () => {
+    try {
+      setLoading(true);
+      if (namaDompet.trim().length < 1) {
+        throw new Error('Nama dompet wajib diisi');
+      }
 
-  const load = useCallback(async () => {
-    const { data, error } = await supabase.from('dompet').select('*').order('id', { ascending: false });
-    if (error) return Alert.alert('Error', error.message);
-    setList(data);
-  }, []);
+      await createWallet({
+        name: namaDompet,
+        balance: Number(saldoAwal) || 0,
+        theme,
+        accent,
+      });
 
-  useEffect(() => {
-    load();
-  }, [load]);
+      Alert.alert('Sukses', 'Dompet berhasil disimpan', [
+        { text: 'OK', onPress: () => navigation.navigate('Main') },
+      ]);
+    } catch (error) {
+      console.error('Error saat menyimpan dompet:', error);
+      Alert.alert('Error', error.message || 'Terjadi kesalahan saat menyimpan dompet');
+    } finally {
+      setLoading(false);
+    }
+  };
 
-  const save = async () => {
-    if (Object.values(form).some((v) => !v)) return Alert.alert('Error', 'Semua kolom wajib diisi');
-    const { error } = await supabase.from('dompet').insert({ ...form, balance: parseInt(form.balance, 10) || 0 });
-    if (error) return Alert.alert('Error', error.message);
-    setForm(empty);
-    load();
+  const onBatal = () => {
+    if (navigation.canGoBack()) navigation.goBack();
   };
 
   return (
-    <FlatList
-      style={{ flex: 1, backgroundColor: '#fff' }}
-      contentContainerStyle={{ padding: 24 }}
-      data={list}
-      keyExtractor={(item) => String(item.id)}
-      ListHeaderComponent={
-        <View>
-          {fields.map(({ key, ...props }) => (
-            <TextInput
-              key={key}
-              {...props}
-              value={form[key]}
-              onChangeText={(v) => setForm({ ...form, [key]: v })}
-              style={{ borderWidth: 1, borderColor: '#ccc', borderRadius: 8, padding: 12, marginBottom: 12 }}
-            />
-          ))}
-          <TouchableOpacity onPress={save} style={{ backgroundColor: '#000', padding: 16, borderRadius: 8, marginBottom: 24 }}>
-            <Text style={{ color: '#fff', textAlign: 'center', fontWeight: 'bold' }}>Simpan</Text>
-          </TouchableOpacity>
+    <ScrollView style={styles.screen} contentContainerStyle={styles.content}>
+      <CardDompet
+        saldo={Number(saldoAwal) || 0}
+        namaDompet={namaDompet.trim() || 'Dompet Utama'}
+        nomorKartu="9021"
+        validThru="12/29"
+        theme={theme}
+        accentColor={accent.color}
+      />
+      <LoadingUi visible={loading} />
+
+      <View style={styles.form}>
+        <Text style={styles.label}>Nama Dompet</Text>
+        <MyTextInput
+          value={namaDompet}
+          onChangeText={setNamaDompet}
+          placeholder="Contoh: Dompet Utama"
+        />
+
+        <Text style={styles.label}>Saldo Awal</Text>
+        <MyTextInput
+          value={saldoAwal}
+          onChangeText={onChangeSaldo}
+          placeholder="0"
+          keyboardType="numeric"
+        />
+        <Text style={styles.helper}>{formatRupiah(Number(saldoAwal) || 0)}</Text>
+
+        <CardColorPicker value={theme.id} onChange={setTheme} />
+
+        <View style={styles.accentWrap}>
+          <View style={styles.accentHeader}>
+            <Text style={styles.labelNoMargin}>Warna Huruf & Aksen</Text>
+            <Text style={styles.accentName}>{accent.fullName}</Text>
+          </View>
+          <View style={styles.accentRow}>
+            {CARD_ACCENTS.map((item) => (
+              <Chip
+                key={item.id}
+                label={item.name}
+                dotColor={item.color}
+                selected={item.id === accent.id}
+                onPress={() => setAccent(item)}
+                style={styles.accentChip}
+              />
+            ))}
+          </View>
         </View>
-      }
-      renderItem={({ item }) => (
-        <View style={{ backgroundColor: item.cardBackground, borderRadius: 12, padding: 20, marginBottom: 12 }}>
-          <Text style={{ color: item.cardColor, fontSize: 16 }}>{item.name}</Text>
-          <Text style={{ color: item.cardColor, fontSize: 24, fontWeight: 'bold', marginTop: 8 }}>
-            Rp {item.balance.toLocaleString('id-ID')}
-          </Text>
-        </View>
-      )}
-    />
+      </View>
+
+      <View style={styles.actions}>
+        <MyButton text="Simpan Dompet" btnType="Primary" action={onSimpanDompet} disabled={loading} />
+        <MyButton text="Batal" btnType="Secondary" action={onBatal} disabled={loading} />
+      </View>
+    </ScrollView>
   );
 }
+
+const styles = StyleSheet.create({
+  screen: {
+    flex: 1,
+    backgroundColor: '#FFFFFF',
+  },
+  content: {
+    padding: 16,
+    paddingBottom: 32,
+  },
+  form: {
+    marginTop: 24,
+  },
+  label: {
+    fontSize: 14,
+    fontWeight: '600',
+    color: '#0A0A0A',
+    marginBottom: 8,
+  },
+  labelNoMargin: {
+    fontSize: 14,
+    fontWeight: '600',
+    color: '#0A0A0A',
+  },
+  helper: {
+    fontSize: 13,
+    color: '#626262',
+    marginTop: -8,
+    marginBottom: 15,
+  },
+  accentWrap: {
+    marginBottom: 15,
+  },
+  accentHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginBottom: 10,
+  },
+  accentName: {
+    fontSize: 13,
+    color: '#626262',
+  },
+  accentRow: {
+    flexDirection: 'row',
+    gap: 8,
+  },
+  accentChip: {
+    flex: 1,
+  },
+  actions: {
+    flexDirection: 'column',
+    gap: 8,
+    marginTop: 16,
+  },
+});
